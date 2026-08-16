@@ -22,12 +22,18 @@ engine = create_engine(DB_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def init_db():
+
+
+
+
+def init_sqlite_db():
     """
     Initialize all database tables defined in SQLAlchemy ORM models (`backend.memory.models`).
     
     Creates table schemas (conversations, messages) in SQLite if they do not already exist.
     Called once during FastAPI application startup in main.py.
     """
+    print(f"[SQLITE_DB] Initializing SQLite database at '{DB_URL}'...")
     from backend.memory.models import Base
     Base.metadata.create_all(bind=engine)
+    print("[SQLITE_DB] SQLite database tables initialized successfully.")

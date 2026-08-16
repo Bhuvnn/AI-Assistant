@@ -38,6 +38,7 @@ def create_new_conversation(request: ConversationRequest):
     Returns:
         dict: Confirmation message, generated unique conversation_id, and title.
     """
+    print(f"[CONVERSATIONS_API] POST /conversations/ title='{request.title}'")
     conversation = create_conversation(title=request.title)
     return {
         "message": "New conversation created.",
@@ -54,6 +55,7 @@ def list_conversations():
     Returns:
         dict: List of all conversation records.
     """
+    print("[CONVERSATIONS_API] GET /conversations/")
     conversations = get_all_conversations()
     return {"conversations": conversations}
 
@@ -69,6 +71,7 @@ def get_conversation_by_id(conversation_id: int):
     Returns:
         dict: Conversation details dictionary or an error message if not found.
     """
+    print(f"[CONVERSATIONS_API] GET /conversations/{conversation_id}")
     conversation = get_conversation(conversation_id)
     if conversation:
         return {"conversation": conversation}
@@ -87,6 +90,7 @@ def delete_conversation_by_id(conversation_id: int):
     Returns:
         dict: Success message or error message if conversation ID does not exist.
     """
+    print(f"[CONVERSATIONS_API] DELETE /conversations/{conversation_id}")
     success = delete_conversation(conversation_id)
     if success:
         return {"message": "Conversation deleted successfully."}
@@ -106,6 +110,7 @@ def rename_conversation_by_id(conversation_id: int, request: ConversationRequest
     Returns:
         dict: Success response with updated title or error message if not found.
     """
+    print(f"[CONVERSATIONS_API] PUT /conversations/{conversation_id} new_title='{request.title}'")
     conversation = rename_conversation(conversation_id, request.title)
     if conversation:
         return {
@@ -128,8 +133,10 @@ def get_messages_in_conversation(conversation_id: int):
     Returns:
         dict: List of message objects belonging to the conversation or error if session missing.
     """
+    print(f"[CONVERSATIONS_API] GET /conversations/{conversation_id}/messages")
     messages = get_conversation_messages(conversation_id)
     if messages is not None:
         return {"messages": messages}
     else:
         return {"error": "Conversation not found."}
+

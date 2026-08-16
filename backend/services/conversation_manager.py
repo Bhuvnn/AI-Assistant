@@ -12,12 +12,11 @@ Design Decision:
 """
 
 from typing import List, Optional
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 
-from backend.memory.database import SessionLocal
+from backend.memory.sqlite_db import SessionLocal
 from backend.memory.models import Conversation, Message
-
+from langchain_core.messages import HumanMessage, AIMessage
 
 def create_conversation(title: str) -> Conversation:
     """
@@ -29,12 +28,14 @@ def create_conversation(title: str) -> Conversation:
     Returns:
         Conversation: Persistent SQLAlchemy Conversation ORM instance with populated ID and timestamps.
     """
+    print(f"[CONVERSATION_MANAGER] Creating new conversation with title: '{title}'")
     db = SessionLocal()
     try:
         conversation = Conversation(title=title)
         db.add(conversation)
         db.commit()
         db.refresh(conversation)
+        print(f"[CONVERSATION_MANAGER] Created conversation ID {conversation.id} ('{conversation.title}')")
         return conversation
     finally:
         db.close()
@@ -47,10 +48,12 @@ def get_all_conversations() -> List[Conversation]:
     Returns:
         List[Conversation]: List of all Conversation ORM objects.
     """
+    print("[CONVERSATION_MANAGER] Fetching all conversations...")
     db = SessionLocal()
     try:
         statement = select(Conversation)
-        conversations = db.execute(statement).scalars().all()
+        conversations = list(db.execute(statement).scalars().all())
+        print(f"[CONVERSATION_MANAGER] Retrieved {len(conversations)} conversations.")
         return conversations
     finally:
         db.close()
@@ -66,12 +69,17 @@ def get_conversation(conversation_id: int) -> Optional[Conversation]:
     Returns:
         Optional[Conversation]: Conversation ORM object if found, otherwise None.
     """
+    print(f"[CONVERSATION_MANAGER] Fetching conversation ID {conversation_id}...")
     db = SessionLocal()
     try:
         statement = select(Conversation).where(
             Conversation.id == conversation_id
         )
         conversation = db.execute(statement).scalar_one_or_none()
+        if conversation:
+            print(f"[CONVERSATION_MANAGER] Found conversation ID {conversation_id} ('{conversation.title}')")
+        else:
+            print(f"[CONVERSATION_MANAGER_WARNING] Conversation ID {conversation_id} not found.")
         return conversation
     finally:
         db.close()
@@ -87,6 +95,7 @@ def delete_conversation(conversation_id: int) -> bool:
     Returns:
         bool: True if conversation was found and deleted, False if not found.
     """
+    print(f"[CONVERSATION_MANAGER] Deleting conversation ID {conversation_id}...")
     db = SessionLocal()
     try:
         statement = select(Conversation).where(
@@ -97,8 +106,10 @@ def delete_conversation(conversation_id: int) -> bool:
         if conversation:
             db.delete(conversation)
             db.commit()
+            print(f"[CONVERSATION_MANAGER] Successfully deleted conversation ID {conversation_id}")
             return True
         else:
+            print(f"[CONVERSATION_MANAGER_WARNING] Failed to delete: conversation ID {conversation_id} not found.")
             return False
     finally:
         db.close()
@@ -115,6 +126,7 @@ def rename_conversation(conversation_id: int, new_title: str) -> Optional[Conver
     Returns:
         Optional[Conversation]: Updated Conversation ORM object if found, otherwise None.
     """
+    print(f"[CONVERSATION_MANAGER] Renaming conversation ID {conversation_id} to '{new_title}'...")
     db = SessionLocal()
     try:
         statement = select(Conversation).where(
@@ -126,8 +138,10 @@ def rename_conversation(conversation_id: int, new_title: str) -> Optional[Conver
             conversation.title = new_title
             db.commit()
             db.refresh(conversation)
+            print(f"[CONVERSATION_MANAGER] Successfully renamed conversation ID {conversation_id}")
             return conversation
         else:
+            print(f"[CONVERSATION_MANAGER_WARNING] Failed to rename: conversation ID {conversation_id} not found.")
             return None
     finally:
         db.close()
@@ -143,6 +157,7 @@ def get_conversation_messages(conversation_id: int) -> Optional[List[Message]]:
     Returns:
         Optional[List[Message]]: List of Message ORM instances or None if conversation doesn't exist.
     """
+    print(f"[CONVERSATION_MANAGER] Fetching messages for conversation ID {conversation_id}...")
     db = SessionLocal()
     try:
         statement = select(Conversation).where(
@@ -151,8 +166,11 @@ def get_conversation_messages(conversation_id: int) -> Optional[List[Message]]:
         conversation = db.execute(statement).scalar_one_or_none()
 
         if conversation:
-            return conversation.messages
+            messages = list(conversation.messages)
+            print(f"[CONVERSATION_MANAGER] Retrieved {len(messages)} messages for conversation ID {conversation_id}")
+            return messages
         else:
+            print(f"[CONVERSATION_MANAGER_WARNING] Conversation ID {conversation_id} not found when fetching messages.")
             return None
     finally:
         db.close()
@@ -174,12 +192,14 @@ def add_message_to_conversation(
     Returns:
         Optional[Message]: Created Message ORM instance, or None if target conversation does not exist.
     """
+    print(f"[CONVERSATION_MANAGER] Adding message (role='{role}') to conversation ID {conversation_id}...")
     db = SessionLocal()
 
     try:
         conversation = db.get(Conversation, conversation_id)
 
         if conversation is None:
+            print(f"[CONVERSATION_MANAGER_ERROR] Cannot add message: conversation ID {conversation_id} does not exist.")
             return None
 
         message = Message(
@@ -192,29 +212,52 @@ def add_message_to_conversation(
         db.commit()
         db.refresh(message)
 
+        print(f"[CONVERSATION_MANAGER] Added message ID {message.id} to conversation ID {conversation_id}")
         return message
 
     finally:
         db.close()
 
 
-def convert_messages_to_langchain_format(messages) -> List[BaseMessage]:
+def get_recent_messages(conversation_id: int, limit: int = 5) -> List[Message]:
     """
-    Transform ORM Message database records into LangChain message format (HumanMessage / AIMessage).
+    Retrieve the most recently added messages for a specific conversation, ordered by creation timestamp.
 
     Args:
-        messages (list[Message] | int): List of Message ORM objects or conversation ID int.
+        conversation_id (int): The ID of the conversation to fetch messages from.
+        limit (int): Maximum number of messages to return (default is 5).
 
     Returns:
-        List[BaseMessage]: Ordered list of LangChain HumanMessage and AIMessage instances ready for LLM consumption.
+        List[Message]: List of recent Message ORM instances.
     """
-    if isinstance(messages, int):
-        messages = get_conversation_messages(messages) or []
+    print(f"[CONVERSATION_MANAGER] Fetching {limit} most recent messages for conversation ID {conversation_id}...")
+    db = SessionLocal()
+    try:
+        statement = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at.desc()).limit(limit)
+        recent_messages = list(db.execute(statement).scalars().all())
+        recent_messages.reverse()
+        print(f"[CONVERSATION_MANAGER] Retrieved {len(recent_messages)} recent messages.")
+        return recent_messages
+    finally:
+        db.close()
 
+def convert_messages_to_langchain_format(messages: List[Message]) -> List:
+    """
+    Convert a list of Message ORM instances into LangChain message format.
+
+    Args:
+        messages (List[Message]): List of Message ORM objects to convert.
+
+    Returns:
+        List: List of LangChain message objects (HumanMessage or AIMessage).
+    """
     langchain_messages = []
-    for message in messages:
-        if message.role == "user":
-            langchain_messages.append(HumanMessage(content=message.content))
-        elif message.role == "assistant":
-            langchain_messages.append(AIMessage(content=message.content))
+    for msg in messages:
+        if msg.role == "user":
+            langchain_messages.append(HumanMessage(content=msg.content))
+        elif msg.role == "assistant":
+            langchain_messages.append(AIMessage(content=msg.content))
+        else:
+            print(f"[CONVERSATION_MANAGER_WARNING] Unknown role '{msg.role}' for message ID {msg.id}. Skipping conversion.")
     return langchain_messages
+

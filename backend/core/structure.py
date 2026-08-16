@@ -11,7 +11,7 @@ Data Flow:
 """
 
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional,Literal
 
 
 class AIResponse(BaseModel):
@@ -56,3 +56,7 @@ class ConversationRenameRequest(BaseModel):
         title (str): Updated title string for the conversation.
     """
     title: str
+
+
+class MemoryDecision(BaseModel):
+    decision: Literal["USE_MEMORY", "DIRECT"]
